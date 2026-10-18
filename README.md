@@ -1,3 +1,126 @@
+# PttChrome and <span>term.ptt.cc</span> Enhanced Add-on（DigitalSeaDiver fork）
+
+> 本 fork 新增 **PttChrome+term.ptt.cc Add-on 的 ptt-term v3 相容修復版**（[`PttChrome-term-addon.user.js`](PttChrome-term-addon.user.js)，v1.8.0）。
+> term.ptt.cc 在 2026-10 改用 [ptt/ptt-term](https://github.com/ptt/ptt-term) v3 後，原腳本大部分功能失效，此版本依 ptt-term 原始碼逐項修復。
+> 上游 alan23273850 的 Enhanced Add-on（[`PttChrome Enhanced Add-on.user.js`](PttChrome%20Enhanced%20Add-on.user.js)）原封不動保留，原說明見本頁下方。
+
+## 本 fork 變動檔案
+
+| 檔案 | 狀態 | 說明 |
+|---|---|---|
+| [`PttChrome-term-addon.user.js`](PttChrome-term-addon.user.js) | **新增** | 以 avan 的 PttChrome+term.ptt.cc Add-on v1.7.1 為基底，修復 ptt-term v3 相容問題（v1.8.0） |
+| `README.md` | **修改** | 新增本 fork 說明、變動檔案、協力者與致謝；原 README 內容完整保留於下方 |
+| `PttChrome Enhanced Add-on.user.js` | 未變動 | 上游 Enhanced Add-on v1.2.3 |
+| `LICENSE` | 未變動 | MIT |
+
+## 協力者
+
+- [DigitalSeaDiver](https://github.com/DigitalSeaDiver)：修改、實測
+- Claude（Anthropic）：協助比對 ptt-term v3 原始碼、除錯與撰寫說明
+
+## 感謝原作者
+
+本專案建立在以下作者的成果之上，謹此致謝：
+
+- **[avan](https://greasyfork.org/zh-TW/users/214281-avan)**：[PttChrome+term.ptt.cc Add-on](https://greasyfork.org/zh-TW/scripts/372391-pttchrome-add-on-ptt) 原作者，本修復版的程式碼基底（MIT）
+- **[alan23273850](https://github.com/alan23273850)**（Tsai, Wei-Lun）：[PttChrome and term.ptt.cc Enhanced Add-on](https://github.com/alan23273850/PttChrome-and-term.ptt.cc-Enhanced-Add-on) 作者，本 repo 的上游
+- **[Lalong](https://greasyfork.org/zh-TW/users/154761-lalong)**：[PttChrome Long Change](https://greasyfork.org/zh-TW/scripts/370274-pttchrome-long-change)，推噓樓數計算的功能發想
+- **[osk2](https://github.com/osk2)**：ptt-comment-flag，IP 國旗功能原始碼
+- [iamchucky/PttChrome](https://iamchucky.github.io/PttChrome/) 與 [ptt/ptt-term](https://github.com/ptt/ptt-term) 的開發者
+
+---
+
+## ptt-term v3 相容修復版說明
+
+
+[PttChrome+term.ptt.cc Add-on](https://greasyfork.org/zh-TW/scripts/372391-pttchrome-add-on-ptt)（原作者 avan，MIT）的修復版。
+原腳本 v1.7.1 在 term.ptt.cc 改用 [ptt/ptt-term](https://github.com/ptt/ptt-term) v3（2026-10，`package.json` 版本 3.0.3）後大部分功能失效。本 repo 是依照 ptt-term 原始碼找出失效原因，逐步修好的紀錄。
+
+- 腳本：[`PttChrome-term-addon.user.js`](PttChrome-term-addon.user.js)（v1.8.0）
+- 安裝：在篡改猴（Tampermonkey）新增腳本，貼上檔案內容。第一次查詢 IP 國旗時，篡改猴會詢問是否允許連線到 `ip-api.com`
+
+### 修復過程
+
+#### 第一輪：比對 ptt-term v3 原始碼，推測失效的地方
+
+| # | ptt-term v3 的變更（原始碼位置） | 影響 | 修法 |
+|---|---|---|---|
+| 1 | 預設改用 **Canvas 繪製**（`src/js/pref.js` `useCanvasEngine: true`），`#mainContainer` 裡只有 `<canvas>`，沒有文字 DOM | 終端畫面上幾乎全部功能 | 新增「強制使用 DOM 繪製引擎」選項（預設開），只在執行時切換，不改使用者存的偏好 |
+| 2 | `span[type="bbsrow"]`、`span[data-type="bbsline"]` 改名為 `termrow`、`termline`（`src/components/Row/`） | 樓層、黑名單、國旗、合併 ID | term 端改用新名稱，PttChrome 照舊 |
+| 3 | 好讀模式改畫在 `#TermWindow > #easyReadingOverlay > #easyReadingContent`（`src/plugins/easy_reading/EasyReading.js`） | 樓層、國旗 | 新增 `getRoot()` 依好讀模式切換掃描範圍；新增 `rowOf()` 讓找上/下一列在兩種結構都正確 |
+| 4 | `#mainContainer` 換引擎時會重建 | MutationObserver 失效 | 改聽 `window.app` 的 `term:screen-update`、`term:connect` 事件，並觀察 `#TermWindow` |
+| 5 | 內建「登入輔助」視窗會設定 `app.modalShown`，開著時貼上事件被忽略；Canvas 下 `innerText` 讀不到畫面 | 自動登入、跳過歡迎畫面、進我的最愛 | 改從 `app.buf.getRowText()` 讀畫面文字、用 `app.send()` 送鍵，並關掉登入輔助視窗 |
+| 6 | `#reactAlert` 重連按鈕的結構改了 | 重連後自動登入 | 改用 `term:connect` 事件 |
+| 7 | 內建預覽結構變成 `div > .easyReadingImgContainer > img`（`src/plugins/media_previewer/ImagePreviewer.js`） | 隱藏黑名單的圖片預覽 | 更新 CSS 選擇器 |
+| 8 | 內建預覽已支援 `pbs.twimg.com` 和有副檔名的 meee 圖 | 預覽重複出現 | 內建預覽開著時跳過這兩種 |
+| 9 | 內建 AID（`#xxxxxxxx`）超連結（`src/js/sites/ptt.js` `detectCustomLinks`） | `<a>` 包兩層 | term 端不再自己轉 AID |
+| 10 | 列表頁沒有 `bbsrow[srow=0]` 了 | 看板名稱判斷 | 改從緩衝區第一列讀，讀不到就用 `app.site.currentBoard` |
+
+和 ptt-term 無關，但一起修掉的問題：
+
+- 國旗查詢服務 `osk2.me:9977` 已經沒有回應（連線逾時），改用 `ip-api.com` 批次查詢（透過 `GM_xmlhttpRequest`）
+- `@match term.ptt.cc/*` 少了協定，改成 `https://term.ptt.cc/*`
+- 預覽圖原本用 `outerHTML +=` 插入，會讓後續處理改到已脫離畫面的節點，改成 `insertAdjacentHTML`
+- 自動登入輪詢每次都跳過第一項（`idx = 0` 後又被 `++`）
+- 同一批 IP 每秒重複查詢
+- YouTube 預覽也支援 `/shorts/`、`/live/`
+
+#### 第二輪：好讀模式下推文樓層沒出現
+
+**原因**：新版把每一段英數字再包一層 `<span class="term-ascii">`（`src/components/Row/WordSegmentBuilder/index.js`）。
+
+```html
+<!-- 舊 -->
+<span class="q11 b0">userA</span>
+<!-- 新 -->
+<span class="q11 b0"><span class="term-ascii">userA</span></span>
+```
+
+原本用 `innerHTML` 比對 `/^([^ ]+)[ ]*$/` 抓推文 ID。現在 innerHTML 裡有 `<span class=...>`，中間有空白，所以比對失敗。推文行沒被加上 `blu_ID` class，樓層就不會加。
+
+**修法**：
+- 推文 ID 改用 `textContent` 讀，而且只認「推/噓/→」開頭的行
+- 掃描前先替所有推文行加上 `blu_ID`，讓往下找第一則推文時認得出來
+- 找第一則推文時略過空白列
+- 「※ 文章網址:」「※ 轉錄者:」、合併相同作者 ID、列表頁黑名單，都改用文字判斷
+
+#### 第三輪：選單畫面出現樓層
+
+Debug 紀錄出現「作者筆數：0、留言筆數：22」，代表選單整頁 22 列都被當成推文。
+
+**原因**：
+1. 用 `span.q2` 的 `innerHTML.length > 10` 判斷文章頁，多了 `term-ascii` 包裝後，選單上很短的綠字也會超過 10
+2. DOM 引擎下 preact 換頁會重用同一批列元素。用 `innerHTML = ...` 插入樓層會切斷 preact 的子節點參照，樓層和 class 就留到了選單畫面
+
+**修法**：
+- 文章頁判斷改成：要有綠色的「※ 發信站／文章網址」或 IP，或有「推/噓/→ ID:」格式的行
+- 判定為選單或列表時，清掉所有樓層、國旗、推文 class、預覽圖
+- 每列記下原始文字（`data-addon-sig`），文字一變就清掉舊的樓層和國旗
+- 樓層、國旗改用 `insertAdjacentHTML` 插入，合併 ID 改成直接修改文字節點，不破壞 preact 的畫面更新
+
+### 測試
+
+在瀏覽器裡用模擬 ptt-term v3 結構的 DOM（`termrow` / `termline` / `term-ascii`、好讀模式容器）實際執行腳本：
+
+| 情境 | 結果 |
+|---|---|
+| 好讀模式：發信站 → 文章網址 → 推文 | 樓層 1、2、3 |
+| 好讀模式：文章網址後有「※ 編輯」列和空白列 | 樓層 1、2、3、4 |
+| DOM 引擎：文章頁 → 選單（模擬 preact 重用列元素）→ 文章頁 | 1、2、3 → 0 個、沒有殘留 class → 1、2、3 |
+
+### 已知限制
+
+- 如果關掉「強制使用 DOM 繪製引擎」，終端畫面上的黑名單和樓層都做不到（canvas 上沒有可以改的 DOM）。好讀模式不受影響
+- `ip-api.com` 免費版每分鐘最多 15 次批次查詢，每次最多 100 個 IP
+
+### 授權
+
+MIT，沿用原腳本。原作者 avan；國旗功能原始碼來自 osk2/ptt-comment-flag。
+
+---
+
+> 以下為上游 alan23273850 的原始說明（未修改），適用於 `PttChrome Enhanced Add-on.user.js`。
+
 # PttChrome and <span>term.ptt.cc</span> Enhanced Add-on
 > 將 [PttChrome Long Change](https://greasyfork.org/zh-TW/scripts/370274-pttchrome-long-change) 融入 [PttChrome+term.ptt.cc Add-on](https://greasyfork.org/zh-TW/scripts/372391-pttchrome-term-ptt-cc-add-on) 之中，以實作出有效率地計算推、噓、箭頭、總樓數之 PC 版腳本，它同時擁有兩支腳本的功能，而且可在 [PttChrome](https://iamchucky.github.io/PttChrome/) 或 [term.ptt.cc](https://term.ptt.cc) 執行。
 
