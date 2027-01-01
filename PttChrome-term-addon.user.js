@@ -3,7 +3,7 @@
 // @license MIT
 // @namespace    https://greasyfork.org/zh-TW/scripts/372391-pttchrome-add-on-ptt
 // @description  new features for PttChrome+term.ptt.cc (show flags features code by osk2/ptt-comment-flag)
-// @version      1.8.0
+// @version      1.9.1
 // @author       avan
 // @match        https://iamchucky.github.io/PttChrome/*
 // @match        https://term.ptt.cc/*
@@ -16,6 +16,7 @@
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_xmlhttpRequest
+// @grant        GM_openInTab
 // @grant        unsafeWindow
 // @connect      ip-api.com
 // @downloadURL https://update.greasyfork.org/scripts/372391/PttChrome%2Btermpttcc%20Add-on.user.js
@@ -29,6 +30,16 @@ const isTerm = pageUrl.match(/term\.ptt\.cc/);
 const ROW_SEL = isTerm ? 'span[type="termrow"]' : 'span[type="bbsrow"]';
 const LINE_TYPE = 'termline';
 const LINE_SEL = `span[data-type="${LINE_TYPE}"]`;
+// 反白後拖曳搜尋：%s 會換成搜尋文字
+const SEARCH_ENGINES = {
+  'Google': 'https://www.google.com/search?q=%s',
+  'Bing': 'https://www.bing.com/search?q=%s',
+  'DuckDuckGo': 'https://duckduckgo.com/?q=%s',
+  'Yahoo奇摩': 'https://tw.search.yahoo.com/search?p=%s',
+  'YouTube': 'https://www.youtube.com/results?search_query=%s',
+  '維基百科': 'https://zh.wikipedia.org/w/index.php?search=%s',
+};
+const CUSTOM_ENGINE = '自訂';
 let configStatus = false, configBlackStatus = false, flagMap = {};
 let fields = { // Fields object
   'isAddFloorNum': {
@@ -51,6 +62,23 @@ let fields = { // Fields object
     'label': '是否合併相同作者連續留言的ID名稱', // Appears next to field
     'type': 'checkbox', // Makes this setting a checkbox input
     'default': false // Default value if user doesn't change it
+  },
+  'isDragSearch': {
+    'label': '是否啟用反白後拖曳搜尋', // Appears next to field
+    'type': 'checkbox', // Makes this setting a checkbox input
+    'default': true // Default value if user doesn't change it
+  },
+  'dragSearchEngine': {
+    'label': '拖曳搜尋使用的搜尋引擎', // Appears next to field
+    'type': 'select', // Makes this setting a dropdown
+    'options': [...Object.keys(SEARCH_ENGINES), CUSTOM_ENGINE], // Possible choices
+    'default': 'Google' // Default value if user doesn't change it
+  },
+  'dragSearchCustomUrl': {
+    'label': '自訂搜尋網址，以 %s 代表搜尋文字(搜尋引擎選「自訂」時使用)', // Appears next to field
+    'type': 'text', // Makes this setting a text input
+    'size': 35, // Limit length of input (default is 25)
+    'default': '' // Default value if user doesn't change it
   },
   'isShowDebug': {
     'label': '是否顯示DeBug紀錄', // Appears next to field
@@ -992,6 +1020,130 @@ const CreateMutationObserver = () => {
   //chkBeforeunloadEvents();
 }
 
+// ===== 反白後拖曳搜尋 =====
+const getSearchUrl = (text) => {
+  let template = SEARCH_ENGINES[gmc.get('dragSearchEngine')];
+  if (!template) { // 自訂
+    template = gmc.get('dragSearchCustomUrl').trim();
+    if (!/^https?:\/\/.*%s/i.test(template)) template = SEARCH_ENGINES['Google']; //未填或格式不正確
+  }
+  return template.replace(/%s/g, () => encodeURIComponent(text));
+}
+
+// 取得反白文字（扣掉本腳本插入的樓層/國旗），跨列時以空白相連
+const getRangeText = (range) => {
+  const fragment = range.cloneContents();
+  fragment.querySelectorAll('[data-floor],[data-flag]').forEach(el => el.remove());
+  fragment.querySelectorAll(ROW_SEL).forEach(el => el.append(' '));
+  return fragment.textContent.replace(/\s+/g, ' ').trim();
+}
+
+// 網站可能在放開滑鼠後自行清掉反白（例如「選取文字時自動複製文字」退回用隱藏輸入框複製時），使反白無法拖曳。
+// 在使用者下一次按滑鼠或鍵盤之前，反白若消失就還原。
+const setupKeepSelection = () => {
+  const MAX_RESTORE = 5; //避免和網站無限互相覆蓋
+  let pressed = null, kept = null;
+
+  const restore = () => {
+    if (!kept) return;
+    const selection = window.getSelection();
+    const input = document.activeElement;
+    const isFocusStolen = !!input && input.id === 't'; //Firefox 焦點移到輸入框後，反白不會顯示
+    if (!isFocusStolen && selection.rangeCount > 0 && getRangeText(selection.getRangeAt(0)) === kept.text) return;
+    if (kept.count >= MAX_RESTORE || getRangeText(kept.range) !== kept.text) {
+      writeDebugLog(`反白被清除，無法還原(${kept.count >= MAX_RESTORE ? '次數過多' : '畫面內容已改變'})`);
+      kept = null;
+      return;
+    }
+    kept.count++;
+    if (isFocusStolen) input.blur();
+    selection.removeAllRanges();
+    selection.addRange(kept.range.cloneRange());
+    writeDebugLog(`反白被清除，已還原(${isFocusStolen ? '焦點被移走' : '選取被清空'})`);
+  }
+
+  document.addEventListener('mousedown', event => {
+    kept = null;
+    pressed = {x: event.clientX, y: event.clientY};
+  }, true);
+  document.addEventListener('keydown', () => { kept = null; }, true);
+  document.addEventListener('mouseup', event => {
+    if (event.button !== 0 || !pressed || !gmc.get('isDragSearch')) return;
+    // 原地單擊是要取消反白，不保留；拖曳選取或雙擊選字才保留
+    if (event.detail < 2 && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 3) return;
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed) return;
+    const range = selection.getRangeAt(0).cloneRange();
+    const text = getRangeText(range);
+    if (!text) return;
+    kept = {range, text, count: 0};
+    writeDebugLog(`反白 ${text.length} 字`);
+  }, true);
+  document.addEventListener('selectionchange', restore);
+  document.addEventListener('focusin', () => { if (kept) setTimeout(restore, 0); }, true);
+}
+
+const setupDragSearch = () => {
+  const MIN_DISTANCE = 30; //拖曳距離(px)太短視為誤觸
+  const DRAGGING_CLASS = 'addonDragSearch';
+  let drag = null;
+
+  // 放在一般輸入框上時，維持瀏覽器原本的「拖曳文字到輸入框」；#t 是終端機的隱藏輸入框，不可把文字送進 BBS
+  const isTextField = (target) => {
+    const field = target.closest && target.closest('input,textarea,[contenteditable]');
+    return !!field && field.id !== 't';
+  }
+  const finish = () => {
+    if (!drag) return;
+    drag = null;
+    document.documentElement.classList.remove(DRAGGING_CLASS);
+    // 原生拖曳不會觸發 mouseup，網站會以為左鍵還按著，需還原狀態
+    const app = isTerm ? termApp() : unsafeWindow.pttchrome && unsafeWindow.pttchrome.app;
+    if (!app) return;
+    if (isTerm) {
+      if (app.mouse && app.mouse.resetButtonState) app.mouse.resetButtonState();
+      app.skipMouseClick = false;
+    } else {
+      app.mouseLeftButtonDown = false;
+      app.CmdHandler.setAttribute('SkipMouseClick', '0');
+    }
+  }
+
+  // 影片預覽的 iframe 會吃掉 drop 事件，拖曳期間先讓它不接收滑鼠
+  addCssLink('dragSearchStyle', `html.${DRAGGING_CLASS} iframe {pointer-events: none;}`);
+
+  document.addEventListener('dragstart', event => {
+    finish();
+    if (!gmc.get('isDragSearch')) return;
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed) return;
+    if (event.dataTransfer.types.includes('text/uri-list')) return; //拖曳的是連結或圖片，不是反白文字
+    const text = Array.from(getRangeText(selection.getRangeAt(0))).slice(0, 200).join(''); //過長的網址會被搜尋引擎拒絕
+    if (!text) return;
+    writeDebugLog(`開始拖曳搜尋：${text}`);
+    drag = {text, x: event.clientX, y: event.clientY};
+    document.documentElement.classList.add(DRAGGING_CLASS);
+  }, true);
+  const allowDrop = (event) => {
+    if (!drag || isTextField(event.target)) return;
+    event.preventDefault(); //允許在此放開
+    event.dataTransfer.dropEffect = 'copy';
+  }
+  // 剛進入新元素時只有 dragenter，沒處理的話快速拖放會沒反應
+  document.addEventListener('dragenter', allowDrop, true);
+  document.addEventListener('dragover', allowDrop, true);
+  document.addEventListener('drop', event => {
+    if (!drag || isTextField(event.target)) return;
+    event.preventDefault();
+    const {text, x, y} = drag;
+    finish();
+    if (Math.hypot(event.clientX - x, event.clientY - y) < MIN_DISTANCE) return;
+    GM_openInTab(getSearchUrl(text), {active: true, insert: true, setParent: true});
+  }, true);
+  document.addEventListener('dragend', finish, true);
+  document.addEventListener('mousedown', finish, true); //換頁使反白的節點消失時，收不到 dragend
+}
+
 const writeDebugLog = (log) => {
   if (gmc.get('isShowDebug')) {
     queryConfigEl('#PttChromeAddOnConfigDebug', 'textarea', el => {
@@ -1102,6 +1254,9 @@ const autoLogin = async (container) => {
     writeDebugLog(`出現錯誤...${ex}`);
     console.error(ex);
   }
+
+  setupKeepSelection();
+  setupDragSearch();
 
   const _button = document.createElement("div");
   _button.innerHTML = 'Settings';

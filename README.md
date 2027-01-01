@@ -1,6 +1,6 @@
 # PttChrome and <span>term.ptt.cc</span> Enhanced Add-on（DigitalSeaDiver fork）
 
-> 本 fork 新增 **PttChrome+term.ptt.cc Add-on 的 ptt-term v3 相容修復版**（[`PttChrome-term-addon.user.js`](PttChrome-term-addon.user.js)，v1.8.0）。
+> 本 fork 新增 **PttChrome+term.ptt.cc Add-on 的 ptt-term v3 相容修復版**（[`PttChrome-term-addon.user.js`](PttChrome-term-addon.user.js)，v1.9.1）。
 > term.ptt.cc 在 2026-10 改用 [ptt/ptt-term](https://github.com/ptt/ptt-term) v3 後，原腳本大部分功能失效，此版本依 ptt-term 原始碼逐項修復。
 > 上游 alan23273850 的 Enhanced Add-on（[`PttChrome Enhanced Add-on.user.js`](PttChrome%20Enhanced%20Add-on.user.js)）原封不動保留，原說明見本頁下方。
 
@@ -8,7 +8,7 @@
 
 | 檔案 | 狀態 | 說明 |
 |---|---|---|
-| [`PttChrome-term-addon.user.js`](PttChrome-term-addon.user.js) | **新增** | 以 avan 的 PttChrome+term.ptt.cc Add-on v1.7.1 為基底，修復 ptt-term v3 相容問題（v1.8.0） |
+| [`PttChrome-term-addon.user.js`](PttChrome-term-addon.user.js) | **新增** | 以 avan 的 PttChrome+term.ptt.cc Add-on v1.7.1 為基底，修復 ptt-term v3 相容問題（v1.8.0），並新增[反白後拖曳搜尋](#反白後拖曳搜尋v190)（v1.9.0） |
 | `README.md` | **修改** | 新增本 fork 說明、變動檔案、協力者與致謝；原 README 內容完整保留於下方 |
 | `PttChrome Enhanced Add-on.user.js` | 未變動 | 上游 Enhanced Add-on v1.2.3 |
 | `LICENSE` | 未變動 | MIT |
@@ -36,8 +36,26 @@
 [PttChrome+term.ptt.cc Add-on](https://greasyfork.org/zh-TW/scripts/372391-pttchrome-add-on-ptt)（原作者 avan，MIT）的修復版。
 原腳本 v1.7.1 在 term.ptt.cc 改用 [ptt/ptt-term](https://github.com/ptt/ptt-term) v3（2026-10，`package.json` 版本 3.0.3）後大部分功能失效。本 repo 是依照 ptt-term 原始碼找出失效原因，逐步修好的紀錄。
 
-- 腳本：[`PttChrome-term-addon.user.js`](PttChrome-term-addon.user.js)（v1.8.0）
+- 腳本：[`PttChrome-term-addon.user.js`](PttChrome-term-addon.user.js)（v1.9.1）
 - 安裝：在篡改猴（Tampermonkey）新增腳本，貼上檔案內容。第一次查詢 IP 國旗時，篡改猴會詢問是否允許連線到 `ip-api.com`
+
+### 反白後拖曳搜尋（v1.9.0）
+
+用滑鼠反白文字後，按住反白處拖到畫面任一處放開，就會開新分頁搜尋，預設使用 Google。
+
+- 拖曳距離不到 30px 視為誤觸，不會搜尋；拖曳中按 Esc 可取消
+- 反白跨越多行時會合併成一行，並排除本腳本加上的樓層數字；最多取前 200 字
+- 直接拖曳連結或圖片不會觸發
+- 放開滑鼠後，若反白被網站自行清掉，會自動還原（v1.9.1）。例如開啟「選取文字時自動複製文字」但剪貼簿寫入失敗時，ptt-term 會改用隱藏輸入框複製，反白因此消失。單擊或按鍵仍可照常取消反白
+- 勾選「是否顯示DeBug紀錄」可看到反白、還原與拖曳的過程
+
+可在右上角 Settings 調整：
+
+| 設定 | 預設 | 說明 |
+|---|---|---|
+| 是否啟用反白後拖曳搜尋 | 開 | |
+| 拖曳搜尋使用的搜尋引擎 | Google | 另有 Bing、DuckDuckGo、Yahoo奇摩、YouTube、維基百科、自訂 |
+| 自訂搜尋網址 | （空白） | 搜尋引擎選「自訂」時使用，以 `%s` 代表搜尋文字，例如 `https://www.ptt.cc/bbs/Gossiping/search?q=%s`。未填或格式不正確時改用 Google |
 
 ### 修復過程
 
@@ -110,7 +128,7 @@ Debug 紀錄出現「作者筆數：0、留言筆數：22」，代表選單整�
 
 ### 已知限制
 
-- 如果關掉「強制使用 DOM 繪製引擎」，終端畫面上的黑名單和樓層都做不到（canvas 上沒有可以改的 DOM）。好讀模式不受影響
+- 如果關掉「強制使用 DOM 繪製引擎」，終端畫面上的黑名單、樓層和反白後拖曳搜尋都做不到（canvas 上沒有可以改的 DOM）。好讀模式不受影響
 - `ip-api.com` 免費版每分鐘最多 15 次批次查詢，每次最多 100 個 IP
 
 ### 授權
